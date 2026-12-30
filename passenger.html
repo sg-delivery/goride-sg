@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GoRide SG</title><style>body{font-family:system-ui;margin:0;background:#0a1f3c;color:#111}.wrap{max-width:520px;margin:auto;padding:16px}h1{color:#f7c948}.card{background:#fff;border-radius:16px;padding:18px;margin:12px 0}input,select{width:100%;padding:12px;margin:6px 0;border:1px solid #bbb;border-radius:10px;font-size:16px;box-sizing:border-box}button{width:100%;padding:14px;border:0;border-radius:10px;background:#f7c948;font-weight:700;font-size:16px;margin:6px 0}.err{color:#b00020}.ride{border-top:1px solid #ddd;padding:10px 0}</style>
+<div class="wrap"><h1>GoRide SG</h1>
+<div class="card" id="auth"><h2>Log in / Sign up</h2><input id="name" placeholder="Name (sign up)"><input id="phone" placeholder="Phone" inputmode="tel"><input id="pw" type="password" placeholder="Password">
+<button onclick="go('login')">Log in</button><button onclick="go('signup')">Sign up</button><p class="err" id="err"></p></div>
+<div class="card" id="book" hidden><h2>Book a ride</h2><input id="pickup" placeholder="Pickup address"><input id="drop" placeholder="Drop-off address">
+<select id="tier"><option value="economy">Economy</option><option value="comfort">Comfort</option><option value="premium">Premium</option><option value="xl">XL 6-seater</option></select>
+<select id="pay"><option>Cash</option><option>Card</option></select><button onclick="quote()">See fare</button><p id="fare"></p>
+<button onclick="book()">Book now</button><p class="err" id="err2"></p></div>
+<div class="card" id="mine" hidden><h2>My rides</h2><div id="rides"></div></div></div>
+<script>
+let tok=localStorage.grp||'';
+const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+tok});
+async function go(m){const r=await fetch('/api/passenger/'+m,{method:'POST',headers:H(),body:JSON.stringify({name:name.value,phone:phone.value,password:pw.value})});const d=await r.json();
+ if(!r.ok)return err.textContent=d.error; tok=d.token;localStorage.grp=tok;show();}
+function show(){auth.hidden=true;book.hidden=false;mine.hidden=false;load();setInterval(load,5000);}
+async function quote(){const r=await fetch('/api/quote',{method:'POST',headers:H(),body:JSON.stringify({tier:tier.value})});const d=await r.json();
+ fare.textContent='Fare about S$'+(d.fare_cents/100).toFixed(2)+(d.estimated?' (estimate)':'');}
+async function book(){const r=await fetch('/api/passenger/rides',{method:'POST',headers:H(),body:JSON.stringify({pickup_address:pickup.value,dropoff_address:drop.value,tier:tier.value,payment_method:pay.value})});
+ const d=await r.json(); if(!r.ok)return err2.textContent=d.error; load();}
+async function load(){if(!tok)return;const r=await fetch('/api/passenger/rides',{headers:H()});const d=await r.json();
+ rides.innerHTML=(d.rides||[]).map(x=>`<div class="ride"><b>${x.status}</b> · S$${(x.fare_cents/100).toFixed(2)} ${x.payment_method}<br>${x.pickup_address} → ${x.dropoff_address}${x.driver_name?`<br>Driver: ${x.driver_name} ${x.driver_plate||''}`:''}${x.status==='searching'?`<br><button onclick="cancel('${x.id}')">Cancel</button>`:''}</div>`).join('')||'No rides yet';}
+async function cancel(id){await fetch('/api/passenger/rides/'+id+'/cancel',{method:'POST',headers:H()});load();}
+if(tok)show();
+</script></html>

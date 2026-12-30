@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GoRide SG Driver</title><style>body{font-family:system-ui;margin:0;background:#111}.wrap{max-width:520px;margin:auto;padding:16px}h1{color:#f7c948}.card{background:#fff;border-radius:16px;padding:18px;margin:12px 0}input{width:100%;padding:12px;margin:6px 0;border:1px solid #bbb;border-radius:10px;font-size:16px;box-sizing:border-box}button{width:100%;padding:14px;border:0;border-radius:10px;background:#f7c948;font-weight:700;font-size:16px;margin:6px 0}.err{color:#b00020}.job{border-top:1px solid #ddd;padding:10px 0}</style>
+<div class="wrap"><h1>GoRide SG Driver</h1>
+<div class="card" id="auth"><h2>Log in / Sign up</h2><input id="name" placeholder="Name (sign up)"><input id="phone" placeholder="Phone"><input id="pw" type="password" placeholder="Password">
+<input id="plate" placeholder="Car plate (sign up)"><input id="vehicle" placeholder="Vehicle (sign up)"><input id="licence" placeholder="PDVL/TDVL (sign up)">
+<button onclick="go('login')">Log in</button><button onclick="go('signup')">Sign up</button><p class="err" id="err"></p>
+<p>PDVL/TDVL required. New drivers need admin approval before real jobs.</p></div>
+<div class="card" id="jobsCard" hidden><h2>Jobs</h2><div id="jobs"></div></div></div>
+<script>
+let tok=localStorage.grd||'';
+const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+tok});
+async function go(m){const r=await fetch('/api/driver/'+m,{method:'POST',headers:H(),body:JSON.stringify({name:name.value,phone:phone.value,password:pw.value,plate:plate.value,vehicle:vehicle.value,licence:licence.value})});
+ const d=await r.json(); if(!r.ok)return err.textContent=d.error; tok=d.token;localStorage.grd=tok;show();}
+function show(){auth.hidden=true;jobsCard.hidden=false;load();setInterval(load,5000);}
+const NEXT={searching:['accept','Accept job'],assigned:['arrived','I have arrived'],arrived:['start','Start trip'],started:['complete','Complete trip']};
+async function load(){if(!tok)return;const r=await fetch('/api/driver/jobs',{headers:H()});const d=await r.json();
+ jobs.innerHTML=(d.jobs||[]).map(x=>`<div class="job"><b>${x.status}</b> · S$${(x.fare_cents/100).toFixed(2)} ${x.payment_method}<br>${x.pickup_address} → ${x.dropoff_address}<br>${x.rider_name||''} ${x.rider_phone||''}${NEXT[x.status]?`<button onclick="act('${x.id}','${NEXT[x.status][0]}')">${NEXT[x.status][1]}</button>`:''}</div>`).join('')||'No jobs yet';}
+async function act(id,a){const r=await fetch(`/api/driver/rides/${id}/${a}`,{method:'POST',headers:H()});const d=await r.json();if(!r.ok)alert(d.error);load();}
+if(tok)show();
+</script></html>
