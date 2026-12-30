@@ -83,3 +83,6 @@ const server=http.createServer(async(req,res)=>{
 function file(res,name){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(fs.readFileSync(path.join(__dirname,'public',name)))}
 if(require.main===module) server.listen(PORT,()=>console.log(`goride-sg on ${PORT} mode=${demo?'demo':'supabase'}`));
 module.exports=server;
+
+function send(res,code,obj){if(res.headersSent){try{res.end()}catch(e){}return;}res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));}
+function file(res,name){if(res.headersSent){try{res.end()}catch(e){}return;}const data=fs.readFileSync(path.join(__dirname,name));res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(data);}
