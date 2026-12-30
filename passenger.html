@@ -23,3 +23,5 @@ async function load(){if(!tok)return;const r=await fetch('/api/passenger/rides',
 async function cancel(id){await fetch('/api/passenger/rides/'+id+'/cancel',{method:'POST',headers:H()});load();}
 if(tok)show();
 </script></html>
+
+<script>function show(){document.getElementById('auth').hidden=true;document.getElementById('book').hidden=false;document.getElementById('mine').hidden=false;load();}if(tok)show();</script>
