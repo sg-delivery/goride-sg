@@ -1,21 +1,55 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GoRide SG Driver</title><style>body{font-family:system-ui;margin:0;background:#111}.wrap{max-width:520px;margin:auto;padding:16px}h1{color:#f7c948}.card{background:#fff;border-radius:16px;padding:18px;margin:12px 0}input{width:100%;padding:12px;margin:6px 0;border:1px solid #bbb;border-radius:10px;font-size:16px;box-sizing:border-box}button{width:100%;padding:14px;border:0;border-radius:10px;background:#f7c948;font-weight:700;font-size:16px;margin:6px 0}.err{color:#b00020}.job{border-top:1px solid #ddd;padding:10px 0}.banner{background:#f7c948;border-radius:12px;padding:14px;font-weight:700;margin:12px 0}.msg{padding:6px 0;border-top:1px solid #eee}</style>
+<title>GoRide SG Driver</title><style>body{font-family:system-ui;margin:0;background:#111}.wrap{max-width:520px;margin:auto;padding:16px}h1{color:#f7c948}.card{background:#fff;border-radius:16px;padding:18px;margin:12px 0}input,select{width:100%;padding:12px;margin:6px 0;border:1px solid #bbb;border-radius:10px;font-size:16px;box-sizing:border-box;background:#fff}button,.btn{display:block;width:100%;padding:14px;border:0;border-radius:10px;background:#f7c948;font-weight:700;font-size:16px;margin:6px 0;box-sizing:border-box;text-align:center;color:#111;text-decoration:none}.err{color:#b00020}.job{border-top:1px solid #ddd;padding:10px 0}.banner{background:#f7c948;border-radius:12px;padding:14px;font-weight:700;margin:12px 0}.msg{padding:6px 0;border-top:1px solid #eee}.note{background:#fff3f3;border-radius:12px;padding:12px}.check{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.check input{width:auto;margin-top:4px}label{font-weight:600}</style>
 <div class="wrap"><h1>GoRide SG Driver</h1>
 <div class="card" id="auth"><h2>Log in / Sign up</h2><input id="name" placeholder="Name (sign up)"><input id="phone" placeholder="Phone"><input id="pw" type="password" placeholder="Password">
-<input id="plate" placeholder="Car plate (sign up)"><input id="vehicle" placeholder="Vehicle (sign up)"><input id="licence" placeholder="PDVL/TDVL (sign up)">
+<input id="plate" placeholder="Car plate (sign up)"><input id="vehicle" placeholder="Vehicle (sign up)">
+<h3>PDVL / TDVL check (sign up)</h3>
+<ul><li>Licence must be valid, not expired.</li>
+<li>OneMotoring status is what counts — card photo alone is not enough. A card can look ok after the licence is lapsed, suspended, revoked, expired or cancelled.</li>
+<li>If admin asks to see your card, it must be sharp and clear, close-up.</li></ul>
+<a class="btn" href="https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/vocational_licence/vocational_licence_renewal.html" target="_blank" rel="noreferrer">Check OneMotoring first</a>
+<p>On OneMotoring, key in <b>your own</b> NRIC/FIN + date of birth + captcha. Status must show <b>Active</b>.<br>
+Do <b>not</b> send your NRIC, date of birth or NRIC screenshot in chat. GoRide does not collect them.</p>
+<label>Licence type</label><select id="licType"><option value="">Choose PDVL or TDVL</option><option>PDVL</option><option>TDVL</option></select>
+<label>Licence expiry date</label><input id="licExpiry" type="date">
+<label class="check"><input id="licDeclared" type="checkbox"><span>I checked OneMotoring today and my PDVL/TDVL status is Active</span></label>
 <button onclick="go('login')">Log in</button><button onclick="go('signup')">Sign up</button><p class="err" id="err"></p>
-<p>PDVL/TDVL required. New drivers need admin approval before real jobs. Support: support@goridesg.com</p></div>
+<p>New drivers need admin approval before real jobs. Support: support@goridesg.com</p></div>
+<div class="card" id="licenceCard" hidden><h2>My PDVL / TDVL</h2><p id="licenceStatus">Checking…</p>
+<h3>Renewed licence? Update here</h3>
+<p>First check OneMotoring shows <b>Active</b> (your own NRIC/FIN + date of birth + captcha there — do not send them in chat). After you update, admin must re-check before you can take jobs again. Do not update during a trip.</p>
+<a class="btn" href="https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/vocational_licence/vocational_licence_renewal.html" target="_blank" rel="noreferrer">Check OneMotoring first</a>
+<label>Licence type</label><select id="newLicType"><option value="">Choose PDVL or TDVL</option><option>PDVL</option><option>TDVL</option></select>
+<label>New expiry date</label><input id="newLicExpiry" type="date">
+<label class="check"><input id="newLicDeclared" type="checkbox"><span>I checked OneMotoring today and my PDVL/TDVL status is Active</span></label>
+<button onclick="updateLicence()">Update licence for admin re-check</button><p class="err" id="licErr"></p></div>
 <div class="banner" id="banner" hidden></div>
 <div class="card" id="jobsCard" hidden><h2>Jobs</h2><p id="gpsNote">GPS: starting…</p><div id="jobs"></div>
 <div id="chatBox" hidden><h3>Chat with passenger</h3><div id="msgs"></div>
 <input id="msgText" placeholder="Message passenger"><button onclick="sendMsg()">Send</button></div></div></div>
 <script>
-let tok=localStorage.grd||'',seenJobs=new Set(),firstLoad=true,chatRide=null,lastGpsPost=0;
+let tok=localStorage.grd||'',seenJobs=new Set(),firstLoad=true,chatRide=null,lastGpsPost=0,licencePrefilled=false;
+const $=id=>document.getElementById(id);
 const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+tok});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function go(m){const r=await fetch('/api/driver/'+m,{method:'POST',headers:H(),body:JSON.stringify({name:name.value,phone:phone.value,password:pw.value,plate:plate.value,vehicle:vehicle.value,licence:licence.value})});
+async function go(m){const payload=m==='signup'
+ ?{name:name.value,phone:phone.value,password:pw.value,plate:plate.value,vehicle:vehicle.value,
+   licence_type:$('licType').value,licence_expiry:$('licExpiry').value,licence_active_declared:$('licDeclared').checked}
+ :{phone:phone.value,password:pw.value};
+ const r=await fetch('/api/driver/'+m,{method:'POST',headers:H(),body:JSON.stringify(payload)});
  const d=await r.json(); if(!r.ok)return err.textContent=d.error; tok=d.token;localStorage.grd=tok;show();}
-function show(){auth.hidden=true;jobsCard.hidden=false;load();setInterval(load,3000);startGps();
+async function loadMe(){if(!tok)return;const r=await fetch('/api/driver/me',{headers:H()});const d=await r.json();
+ if(!r.ok){$('licenceStatus').textContent=d.error||'Cannot check licence status';return;}
+ const l=d.licence||{};
+ $('licenceStatus').innerHTML=`<b>${esc(l.type||'PDVL/TDVL')}</b> · expiry <b>${esc(l.expiry||'not recorded')}</b> · status <b>${esc(l.expired?'expired':l.status||'pending')}</b>`+
+  (l.reject_reason?`<br><span class="err">Admin reason: ${esc(l.reject_reason)}</span>`:'')+
+  (d.can_take_jobs?'<br>You can take jobs.':`<br><span class="err">${esc(d.gate_reason||'Waiting admin PDVL/TDVL check')}</span>`);
+ if(!licencePrefilled){licencePrefilled=true;if(l.type)$('newLicType').value=l.type;if(l.expiry)$('newLicExpiry').value=l.expiry;}}
+async function updateLicence(){const r=await fetch('/api/driver/licence',{method:'POST',headers:H(),body:JSON.stringify({
+  licence_type:$('newLicType').value,licence_expiry:$('newLicExpiry').value,licence_active_declared:$('newLicDeclared').checked})});
+ const d=await r.json();if(!r.ok)return $('licErr').textContent=d.error;
+ $('licErr').textContent='';$('newLicDeclared').checked=false;licencePrefilled=false;alert(d.message);loadMe();load();}
+function show(){auth.hidden=true;$('licenceCard').hidden=false;jobsCard.hidden=false;loadMe();load();setInterval(()=>{loadMe();load();},3000);startGps();
  if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();}
 function startGps(){if(!navigator.geolocation)return gpsNote.textContent='GPS not available on this phone';
  navigator.geolocation.watchPosition(async pos=>{gpsNote.textContent='GPS on — passenger can see your car';
