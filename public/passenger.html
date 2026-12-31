@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GoRide SG — Book a ride</title>
+<meta name="theme-color" content="#0a1f3c">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--navy:#0a1f3c;--navy2:#122e57;--yel:#f7c948;--yel-soft:#fff7d6;--ink:#111827;--mut:#6b7280;--line:#e5e7eb;--bg:#eef2f5;--green:#16a34a;--red:#dc2626}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+.wrap{max-width:520px;margin:auto;background:#fff;min-height:100dvh;position:relative;box-shadow:0 0 32px rgba(10,31,60,.14)}
+/* Map + header overlay (approved design) */
+.mapwrap{position:relative;height:min(42dvh,380px);min-height:270px;background:#dfe9dc}
+#map{position:absolute;inset:0;z-index:1}
+.brand{position:absolute;z-index:500;top:14px;left:14px;display:flex;align-items:center;gap:10px;background:var(--navy);color:#fff;border-radius:16px;padding:10px 16px 10px 10px;box-shadow:0 8px 24px rgba(10,31,60,.35)}
+.brand .g{width:38px;height:38px;border-radius:50%;background:var(--yel);color:var(--navy);font-weight:800;font-size:20px;display:grid;place-items:center}
+.brand b{font-size:17px;line-height:1.1;display:block}.brand small{color:#c8d6eb;font-size:12px}
+.avatar{position:absolute;z-index:500;top:14px;right:14px;width:44px;height:44px;border-radius:50%;background:#fff;border:1px solid var(--line);color:var(--navy);font-weight:800;font-size:18px;display:grid;place-items:center;box-shadow:0 6px 18px rgba(10,31,60,.22)}
+.etapill{position:absolute;z-index:500;left:50%;transform:translateX(-50%);bottom:34px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 18px;font-weight:700;color:var(--navy);font-size:14px;box-shadow:0 6px 18px rgba(10,31,60,.18);white-space:nowrap}
+.etapill[hidden]{display:none}
+.pin{width:30px;height:30px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.3);display:grid;place-items:center}
+.pin span{transform:rotate(45deg);color:#fff;font-weight:800;font-size:14px}
+.pin.a{background:var(--green)}.pin.b{background:var(--red)}
+/* Bottom sheet */
+.sheet{position:relative;z-index:600;background:#fff;border-radius:26px 26px 0 0;margin-top:-22px;padding:10px 18px 96px}
+.grab{width:56px;height:6px;border-radius:99px;background:#d1d5db;margin:2px auto 14px}
+h1.where{font-size:27px;color:var(--navy);margin:0}
+.sub{color:var(--mut);margin:4px 0 14px;font-size:14px}
+.headrow{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.nowpill{background:var(--yel-soft);border:1.5px solid var(--yel);color:var(--navy);font-weight:700;border-radius:12px;padding:8px 18px;font-size:14px}
+label.flabel{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:0 0 2px}
+input{width:100%;padding:10px 2px;border:0;font-size:16px;background:transparent;color:var(--ink);outline:none}
+input::placeholder{color:#9ca3af}
+.route{background:#f7f8fa;border:1.5px solid var(--line);border-radius:18px;padding:12px 14px 12px 44px;position:relative}
+.route .dot{position:absolute;left:17px;width:13px;height:13px;border-radius:50%}
+.route .dot.a{top:22px;background:var(--green)}
+.route .dot.b{bottom:24px;border:3.5px solid var(--red);width:7px;height:7px;left:18px}
+.route .stem{position:absolute;left:22.5px;top:42px;bottom:46px;border-left:2.5px dashed #c3ccd6}
+.route hr{border:0;border-top:1.5px solid var(--line);margin:6px 34px 6px 0}
+.swap{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:#fff;border:1.5px solid var(--line);color:var(--navy);font-size:17px;cursor:pointer;box-shadow:0 3px 10px rgba(10,31,60,.12)}
+.sug{border:1.5px solid var(--line);border-radius:14px;overflow:hidden;margin:8px 0;background:#fff}
+.sug:empty{display:none}
+.sug div{padding:12px 14px;border-top:1px solid #f0f0f0;cursor:pointer;font-size:14px}
+.sug div:first-child{border-top:0}.sug div:active{background:var(--yel-soft)}
+.gpsbtn{margin:10px 0 2px;background:#fff;border:1.5px solid var(--line);color:var(--navy);font-weight:600;border-radius:12px;padding:10px 14px;font-size:14px;cursor:pointer}
+h2.sec{font-size:15px;color:var(--navy);margin:20px 0 10px}
+.tier{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:18px;padding:14px 16px;margin:0 0 10px;cursor:pointer;font:inherit}
+.tier.sel{background:#fffaf0;border:2.5px solid var(--yel);padding:13px 15px}
+.tier .car{font-size:30px;line-height:1}
+.tier b{font-size:16px;display:block}.tier small{color:var(--mut);font-size:13px}
+.tier .price{margin-left:auto;text-align:right}
+.tier .price b{color:var(--navy);font-size:16px}
+.tier .price small{color:#b48200;font-weight:600}
+.payrow{display:flex;gap:10px;align-items:stretch}
+.paybtn{flex:1;background:#f7f8fa;border:1.5px solid var(--line);border-radius:14px;padding:13px 6px;font:inherit;font-weight:700;font-size:15px;cursor:pointer;color:var(--ink)}
+.paybtn.sel{background:var(--navy);border-color:var(--navy);color:#fff}
+.paybtn:disabled{opacity:.38;cursor:not-allowed}
+.erpnote{color:var(--mut);font-size:11.5px;line-height:1.35;align-self:center;max-width:74px}
+.bookbtn{width:100%;margin-top:18px;background:var(--yel);color:var(--navy);border:0;border-radius:18px;padding:17px;font:inherit;font-weight:800;font-size:17px;cursor:pointer;box-shadow:0 10px 22px rgba(247,201,72,.45)}
+.bookbtn:disabled{background:#e5e7eb;color:#9ca3af;box-shadow:none}
+.fareline{text-align:center;color:var(--mut);font-size:13px;margin:10px 0 0;min-height:18px}
+.err{color:#b00020;font-size:14px;min-height:18px}
+.card{background:#fff;border:1.5px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+.card h2{margin:0 0 6px;color:var(--navy);font-size:19px}
+.authinput{border:1.5px solid var(--line)!important;border-radius:12px;padding:13px 14px!important;margin:7px 0;background:#f7f8fa!important}
+.btn{width:100%;padding:14px;border:0;border-radius:14px;background:var(--yel);color:var(--navy);font:inherit;font-weight:800;font-size:16px;margin:7px 0;cursor:pointer}
+.btn.ghost{background:#fff;border:1.5px solid var(--navy)}
+.btn.small{width:auto;padding:9px 16px;font-size:14px;margin:8px 8px 0 0}
+.ride{border:1.5px solid var(--line);border-radius:16px;padding:14px;margin:10px 0;font-size:14px;line-height:1.5}
+.pill{display:inline-block;background:var(--yel-soft);border:1px solid var(--yel);color:var(--navy);font-weight:700;font-size:12px;border-radius:999px;padding:2px 10px;text-transform:capitalize}
+.msg{padding:7px 0;border-top:1px solid #f0f0f0;font-size:14px}
+.support{color:var(--mut);font-size:13px;text-align:center;margin:16px 0 0}
+.support a{color:var(--navy);font-weight:600}
+/* Bottom nav */
+.nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,100%);background:#fff;border-top:1.5px solid var(--line);display:flex;z-index:700;padding-bottom:env(safe-area-inset-bottom)}
+.nav button{flex:1;background:none;border:0;font:inherit;font-size:12px;color:var(--mut);padding:9px 0 11px;cursor:pointer}
+.nav button .ic{display:block;font-size:20px;line-height:1.25}
+.nav button.sel{color:var(--navy);font-weight:700}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="mapwrap">
+    <div id="map" aria-label="Map of Singapore"></div>
+    <div class="brand"><span class="g">G</span><span><b>GoRide SG</b><small>Ride in Singapore</small></span></div>
+    <div class="avatar" id="avatar" aria-hidden="true">G</div>
+    <div class="etapill" id="etaPill" hidden></div>
+  </div>
+
+  <main class="sheet">
+    <div class="grab"></div>
+
+    <section id="auth" class="card" style="margin-top:0">
+      <h2>Log in / Sign up</h2>
+      <p class="sub">Book a private car in Singapore.</p>
+      <input class="authinput" id="name" placeholder="Name (sign up)" autocomplete="name">
+      <input class="authinput" id="phone" placeholder="Phone" inputmode="tel" autocomplete="tel">
+      <input class="authinput" id="pw" type="password" placeholder="Password" autocomplete="current-password">
+      <button class="btn" onclick="go('login')">Log in</button>
+      <button class="btn ghost" onclick="go('signup')">Sign up</button>
+      <p class="err" id="err"></p>
+    </section>
+
+    <section id="book" hidden>
+      <div class="headrow">
+        <div><h1 class="where">Where to?</h1><p class="sub">Book a private car, pay your way</p></div>
+        <span class="nowpill">Now</span>
+      </div>
+
+      <div class="route">
+        <span class="dot a"></span><span class="stem"></span><span class="dot b"></span>
+        <label class="flabel" for="pickup">Pickup</label>
+        <input id="pickup" placeholder="Pickup address (Singapore)" autocomplete="off">
+        <hr>
+        <label class="flabel" for="drop">Drop-off</label>
+        <input id="drop" placeholder="Drop-off address (Singapore)" autocomplete="off">
+        <button class="swap" type="button" onclick="swapRoute()" aria-label="Swap pickup and drop-off">⇅</button>
+      </div>
+      <div class="sug" id="pickupSug"></div>
+      <div class="sug" id="dropSug"></div>
+      <button class="gpsbtn" type="button" onclick="gpsPickup()">◎ Use my GPS location</button>
+
+      <h2 class="sec">Choose your ride</h2>
+      <div id="tiers" role="group" aria-label="Ride type">
+        <button type="button" class="tier sel" data-tier="car" aria-pressed="true" onclick="selectTier('car')">
+          <span class="car">🚗</span><span><b>Car</b><small>4 seats</small></span>
+          <span class="price"><b id="price-car">—</b><small id="sel-car">Selected</small></span></button>
+        <button type="button" class="tier" data-tier="car_premium" aria-pressed="false" onclick="selectTier('car_premium')">
+          <span class="car">🚙</span><span><b>Car Premium</b><small>Comfort</small></span>
+          <span class="price"><b id="price-car_premium">—</b><small id="sel-car_premium"></small></span></button>
+        <button type="button" class="tier" data-tier="car_large" aria-pressed="false" onclick="selectTier('car_large')">
+          <span class="car">🚐</span><span><b>Car Large</b><small>6 seats</small></span>
+          <span class="price"><b id="price-car_large">—</b><small id="sel-car_large"></small></span></button>
+      </div>
+      <select id="tier" hidden aria-hidden="true" tabindex="-1">
+        <option value="car">Car</option><option value="car_premium">Car Premium</option><option value="car_large">Car Large</option>
+      </select>
+
+      <h2 class="sec">Payment</h2>
+      <div class="payrow" role="group" aria-label="Payment method">
+        <button type="button" class="paybtn sel" data-pay="Cash" aria-pressed="true" onclick="selectPay('Cash')">Cash</button>
+        <button type="button" class="paybtn" data-pay="Card" aria-pressed="false" onclick="selectPay('Card')">Card</button>
+        <button type="button" class="paybtn" data-pay="PayNow" aria-pressed="false" onclick="selectPay('PayNow')">PayNow</button>
+        <span class="erpnote">ERP extra if charged</span>
+      </div>
+      <select id="pay" hidden aria-hidden="true" tabindex="-1">
+        <option>Cash</option><option>Card</option><option>PayNow</option>
+      </select>
+      <p class="fareline" id="payNote"></p>
+
+      <button class="bookbtn" id="bookBtn" onclick="book()">Book Car</button>
+      <p class="fareline" id="fare">Pick pickup and drop-off from the list to see fares</p>
+      <p class="err" id="err2"></p>
+    </section>
+
+    <section class="card" id="mine" hidden>
+      <h2>My rides</h2>
+      <div id="rides"></div>
+      <div id="chatBox" hidden>
+        <h3 style="color:var(--navy)">Chat with driver</h3>
+        <div id="msgs"></div>
+        <input class="authinput" id="msgText" placeholder="Message driver">
+        <button class="btn" onclick="sendMsg()">Send</button>
+      </div>
+    </section>
+
+    <p class="support">Support: <a href="mailto:support@goridesg.com">support@goridesg.com</a></p>
+  </main>
+
+  <nav class="nav" aria-label="Main">
+    <button class="sel" onclick="navTo('top',this)"><span class="ic">⌂</span>Home</button>
+    <button onclick="navTo('mine',this)"><span class="ic">◷</span>Activity</button>
+    <button onclick="location.href='mailto:support@goridesg.com'"><span class="ic">✉</span>Support</button>
+    <button onclick="accountTap(this)"><span class="ic">○</span>Account</button>
+  </nav>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let tok=localStorage.grp||'',pickPt=null,dropPt=null,map=null,markers=[],routeLine=null,chatRide=null,prices={},paymentsEnabled=false;
+const $=id=>document.getElementById(id);
+const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+tok});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=c=>'S$'+(c/100).toFixed(2);
+const TIER_LABEL={car:'Car',car_premium:'Car Premium',car_large:'Car Large'};
+
+async function go(m){const r=await fetch('/api/passenger/'+m,{method:'POST',headers:H(),
+  body:JSON.stringify({name:$('name').value,phone:$('phone').value,password:$('pw').value})});
+  const d=await r.json();if(!r.ok)return $('err').textContent=d.error;
+  tok=d.token;localStorage.grp=tok;show();}
+async function config(){try{const d=await(await fetch('/api/config')).json();
+  paymentsEnabled=!!d.payments_enabled;
+  document.querySelectorAll('.paybtn').forEach(b=>{if(b.dataset.pay!=='Cash')b.disabled=!paymentsEnabled;});
+  [...$('pay').options].forEach(o=>{if(o.value!=='Cash')o.disabled=!paymentsEnabled;});
+  if(!paymentsEnabled){if($('pay').value!=='Cash')selectPay('Cash');
+    $('payNote').textContent='Card / PayNow coming soon — Cash only for now.';}
+  else $('payNote').textContent='';}catch{}}
+function show(){$('auth').hidden=true;$('book').hidden=false;$('mine').hidden=false;
+  config();initMap();load();setInterval(load,5000);
+  const paid=new URLSearchParams(location.search).get('paid');if(paid)verifyPaid(paid);}
+function navTo(id,btn){document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('sel'));
+  if(btn)btn.classList.add('sel');
+  if(id==='top')window.scrollTo({top:0,behavior:'smooth'});
+  else $(id).scrollIntoView({behavior:'smooth'});}
+function accountTap(btn){navTo('top',btn);
+  if(tok&&confirm('Log out of GoRide SG?')){tok='';localStorage.removeItem('grp');location.reload();}}
+
+function selectTier(v){$('tier').value=v;
+  document.querySelectorAll('.tier').forEach(b=>{const on=b.dataset.tier===v;
+    b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on);
+    $('sel-'+b.dataset.tier).textContent=on?'Selected':'';});
+  updateBookBtn();}
+function selectPay(v){if(v!=='Cash'&&!paymentsEnabled)return;$('pay').value=v;
+  document.querySelectorAll('.paybtn').forEach(b=>{const on=b.dataset.pay===v;
+    b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on);});}
+function updateBookBtn(){const c=prices[$('tier').value];
+  $('bookBtn').textContent='Book '+TIER_LABEL[$('tier').value]+(c!=null?'  •  '+money(c):'');}
+function clearPrices(){prices={};Object.keys(TIER_LABEL).forEach(t=>$('price-'+t).textContent='—');
+  $('etaPill').hidden=true;updateBookBtn();
+  $('fare').textContent='Pick pickup and drop-off from the list to see fares';}
+
+function initMap(){if(map||typeof L==='undefined')return;
+  map=L.map('map',{zoomControl:false}).setView([1.3521,103.8198],11);
+  const tiles=L.tileLayer('https://www.onemap.gov.sg/maps/tiles/Original/{z}/{x}/{y}.png',
+    {maxZoom:19,attribution:'<a href="https://www.onemap.gov.sg/">OneMap</a> &copy; Singapore Land Authority'});
+  let errs=0;tiles.on('tileerror',()=>{if(++errs===5){map.removeLayer(tiles);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      {maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);}});
+  tiles.addTo(map);drawMap();}
+function pinIcon(letter,cls){return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,28],
+  html:`<div class="pin ${cls}"><span>${letter}</span></div>`});}
+function drawMap(driver){if(!map)return;markers.forEach(m=>map.removeLayer(m));markers=[];
+  if(routeLine){map.removeLayer(routeLine);routeLine=null;}
+  const pts=[];
+  if(pickPt){pts.push([pickPt.lat,pickPt.lng]);
+    markers.push(L.marker(pts[pts.length-1],{icon:pinIcon('A','a')}).addTo(map).bindTooltip('Pickup'));}
+  if(dropPt){pts.push([dropPt.lat,dropPt.lng]);
+    markers.push(L.marker(pts[pts.length-1],{icon:pinIcon('B','b')}).addTo(map).bindTooltip('Drop-off'));}
+  if(pickPt&&dropPt)routeLine=L.polyline(pts,{color:'#0a1f3c',weight:5,opacity:.9}).addTo(map);
+  if(driver){pts.push([driver.lat,driver.lng]);
+    markers.push(L.marker([driver.lat,driver.lng]).addTo(map).bindTooltip('Driver'));}
+  if(pts.length>1)map.fitBounds(pts,{padding:[36,36]});}
+
+async function photon(q){try{const r=await fetch('https://photon.komoot.io/api/?q='+encodeURIComponent(q)+'&limit=8&bbox=103.59,1.21,104.06,1.49');
+  const d=await r.json();return(d.features||[]).map(f=>{const p=f.properties||{},c=f.geometry?.coordinates||[];
+    const parts=[p.name,p.street,p.district].filter(Boolean);
+    return{address:[...parts,'SINGAPORE '+(p.postcode||'')].join(' ').trim(),lat:c[1],lng:c[0]};})
+    .filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lng));}catch{return[]}}
+function autocomplete(input,sug,set){let timer;input.addEventListener('input',()=>{set(null);clearPrices();drawMap();clearTimeout(timer);
+  timer=setTimeout(async()=>{const q=input.value.trim();if(q.length<2)return sug.innerHTML='';
+    let results=[];try{results=(await(await fetch('/api/search?q='+encodeURIComponent(q))).json()).results||[];}catch{}
+    if(!results.length)results=await photon(q);
+    sug.innerHTML=results.map((r,i)=>`<div data-i="${i}">${esc(r.address)}</div>`).join('');
+    [...sug.children].forEach((el,i)=>el.onclick=()=>{input.value=results[i].address;
+      set({lat:results[i].lat,lng:results[i].lng});sug.innerHTML='';drawMap();quote();});},350);});}
+autocomplete($('pickup'),$('pickupSug'),v=>pickPt=v);
+autocomplete($('drop'),$('dropSug'),v=>dropPt=v);
+function swapRoute(){const a=$('pickup').value;$('pickup').value=$('drop').value;$('drop').value=a;
+  const p=pickPt;pickPt=dropPt;dropPt=p;drawMap();quote();}
+function gpsPickup(){if(!navigator.geolocation)return $('err2').textContent='GPS not available on this phone';
+  navigator.geolocation.getCurrentPosition(pos=>{pickPt={lat:pos.coords.latitude,lng:pos.coords.longitude};
+    $('pickup').value='My GPS location ('+pickPt.lat.toFixed(5)+', '+pickPt.lng.toFixed(5)+')';
+    drawMap();quote();},
+    ()=>$('err2').textContent='GPS permission denied — type pickup address',
+    {enableHighAccuracy:true,timeout:10000});}
+
+async function quote(){if(!pickPt||!dropPt){clearPrices();return;}
+  try{const tiers=Object.keys(TIER_LABEL);
+    const out=await Promise.all(tiers.map(async t=>{
+      const r=await fetch('/api/quote',{method:'POST',headers:H(),body:JSON.stringify({tier:t,
+        pickup_lat:pickPt.lat,pickup_lng:pickPt.lng,dropoff_lat:dropPt.lat,dropoff_lng:dropPt.lng})});
+      return[t,await r.json()];}));
+    prices={};let dist=null;
+    out.forEach(([t,d])=>{prices[t]=d.fare_cents;$('price-'+t).textContent=money(d.fare_cents);
+      if(d.distance_km!=null)dist=d.distance_km;});
+    if(dist!=null){$('etaPill').textContent=dist.toFixed(1)+' km';$('etaPill').hidden=false;}
+    $('fare').textContent=TIER_LABEL[$('tier').value]+' fare '+money(prices[$('tier').value])+' — ERP extra if charged';
+    updateBookBtn();
+  }catch{$('fare').textContent='Could not get fare — check connection and try again';}}
+async function book(){const btn=$('bookBtn');btn.disabled=true;const label=btn.textContent;btn.textContent='Booking…';
+  try{const r=await fetch('/api/passenger/rides',{method:'POST',headers:H(),
+      body:JSON.stringify({pickup_address:$('pickup').value,dropoff_address:$('drop').value,
+        pickup_lat:pickPt?.lat,pickup_lng:pickPt?.lng,dropoff_lat:dropPt?.lat,dropoff_lng:dropPt?.lng,
+        tier:$('tier').value,payment_method:$('pay').value})});
+    const d=await r.json();if(!r.ok)return $('err2').textContent=d.error;
+    $('err2').textContent='';
+    if($('pay').value!=='Cash')return payRide(d.ride.id);
+    load();$('mine').scrollIntoView({behavior:'smooth'});
+  }catch{$('err2').textContent='Booking failed — check connection and try again';}
+  finally{btn.disabled=false;btn.textContent=label;updateBookBtn();}}
+async function payRide(id){const r=await fetch('/api/passenger/rides/'+id+'/pay',{method:'POST',headers:H()});
+  const d=await r.json();if(!r.ok)return $('err2').textContent=d.error;location.href=d.checkout_url;}
+async function verifyPaid(id){await fetch('/api/passenger/rides/'+id+'/pay/verify',{method:'POST',headers:H(),body:'{}'});load();}
+async function load(){if(!tok)return;const r=await fetch('/api/passenger/rides',{headers:H()});const d=await r.json();
+  const list=d.rides||[];const active=list.find(x=>['assigned','arrived','started'].includes(x.status));
+  if(active?.driver_location)drawMap(active.driver_location);
+  $('rides').innerHTML=list.map(x=>`<div class="ride"><span class="pill">${esc(x.status)}</span>
+    <b>${money(x.fare_cents)}</b> · ${esc(x.payment_method)} (${esc(x.payment_status)})${x.erp_total_cents?` · ERP ${money(x.erp_total_cents)}`:''}
+    <br>${esc(x.pickup_address)} → ${esc(x.dropoff_address)}${x.driver_name?`<br>Driver: ${esc(x.driver_name)}`:''}
+    ${x.status==='searching'?`<br><button class="btn small ghost" onclick="cancel('${x.id}')">Cancel</button>`:''}
+    ${x.payment_method!=='Cash'&&x.payment_status!=='paid'&&x.status!=='cancelled'?`<button class="btn small" onclick="payRide('${x.id}')">Pay ${esc(x.payment_method)} now</button>`:''}
+    ${x.driver_name&&!['completed','cancelled'].includes(x.status)?`<button class="btn small" onclick="openChat('${x.id}')">Chat driver</button>`:''}</div>`).join('')||'No rides yet';
+  if(chatRide)loadMsgs();}
+async function cancel(id){await fetch('/api/passenger/rides/'+id+'/cancel',{method:'POST',headers:H()});load();}
+function openChat(id){chatRide=id;$('chatBox').hidden=false;loadMsgs();}
+async function loadMsgs(){const r=await fetch('/api/rides/'+chatRide+'/messages',{headers:H()});const d=await r.json();
+  $('msgs').innerHTML=r.ok?(d.messages||[]).map(m=>`<div class="msg"><b>${m.sender_role==='passenger'?'You':'Driver'}:</b> ${esc(m.body)}</div>`).join('')||'No messages yet':esc(d.error);}
+async function sendMsg(){const r=await fetch('/api/rides/'+chatRide+'/messages',{method:'POST',headers:H(),
+  body:JSON.stringify({body:$('msgText').value})});
+  if(r.ok){$('msgText').value='';loadMsgs();}}
+initMap();config();updateBookBtn();
+if(tok)show();
+</script>
+</body>
+</html>

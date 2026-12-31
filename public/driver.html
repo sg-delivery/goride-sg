@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GoRide SG Driver</title><style>body{font-family:system-ui;margin:0;background:#111}.wrap{max-width:520px;margin:auto;padding:16px}h1{color:#f7c948}.card{background:#fff;border-radius:16px;padding:18px;margin:12px 0}input{width:100%;padding:12px;margin:6px 0;border:1px solid #bbb;border-radius:10px;font-size:16px;box-sizing:border-box}button{width:100%;padding:14px;border:0;border-radius:10px;background:#f7c948;font-weight:700;font-size:16px;margin:6px 0}.err{color:#b00020}.job{border-top:1px solid #ddd;padding:10px 0}.banner{background:#f7c948;border-radius:12px;padding:14px;font-weight:700;margin:12px 0}.msg{padding:6px 0;border-top:1px solid #eee}</style>
+<div class="wrap"><h1>GoRide SG Driver</h1>
+<div class="card" id="auth"><h2>Log in / Sign up</h2><input id="name" placeholder="Name (sign up)"><input id="phone" placeholder="Phone"><input id="pw" type="password" placeholder="Password">
+<input id="plate" placeholder="Car plate (sign up)"><input id="vehicle" placeholder="Vehicle (sign up)"><input id="licence" placeholder="PDVL/TDVL (sign up)">
+<button onclick="go('login')">Log in</button><button onclick="go('signup')">Sign up</button><p class="err" id="err"></p>
+<p>PDVL/TDVL required. New drivers need admin approval before real jobs. Support: support@goridesg.com</p></div>
+<div class="banner" id="banner" hidden></div>
+<div class="card" id="jobsCard" hidden><h2>Jobs</h2><p id="gpsNote">GPS: starting…</p><div id="jobs"></div>
+<div id="chatBox" hidden><h3>Chat with passenger</h3><div id="msgs"></div>
+<input id="msgText" placeholder="Message passenger"><button onclick="sendMsg()">Send</button></div></div></div>
+<script>
+let tok=localStorage.grd||'',seenJobs=new Set(),firstLoad=true,chatRide=null,lastGpsPost=0;
+const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+tok});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function go(m){const r=await fetch('/api/driver/'+m,{method:'POST',headers:H(),body:JSON.stringify({name:name.value,phone:phone.value,password:pw.value,plate:plate.value,vehicle:vehicle.value,licence:licence.value})});
+ const d=await r.json(); if(!r.ok)return err.textContent=d.error; tok=d.token;localStorage.grd=tok;show();}
+function show(){auth.hidden=true;jobsCard.hidden=false;load();setInterval(load,3000);startGps();
+ if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();}
+function startGps(){if(!navigator.geolocation)return gpsNote.textContent='GPS not available on this phone';
+ navigator.geolocation.watchPosition(async pos=>{gpsNote.textContent='GPS on — passenger can see your car';
+   if(Date.now()-lastGpsPost<10000)return;lastGpsPost=Date.now();
+   await fetch('/api/driver/location',{method:'POST',headers:H(),body:JSON.stringify({lat:pos.coords.latitude,lng:pos.coords.longitude})});},
+  ()=>gpsNote.textContent='GPS permission denied — turn on location so passenger can track you',
+  {enableHighAccuracy:true,maximumAge:5000});}
+function chime(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
+ o.connect(g);g.connect(ctx.destination);o.frequency.value=880;g.gain.value=0.15;o.start();o.stop(ctx.currentTime+0.4);}catch{}}
+const NEXT={searching:['accept','Accept job'],assigned:['arrived','I have arrived'],arrived:['start','Start trip'],started:['complete','Complete trip']};
+async function load(){if(!tok)return;const r=await fetch('/api/driver/jobs',{headers:H()});const d=await r.json();
+ if(!r.ok){jobs.innerHTML='<p class="err">'+esc(d.error)+'</p>';return;}
+ const list=d.jobs||[],fresh=list.filter(x=>x.status==='searching'&&!seenJobs.has(String(x.id)));
+ if(!firstLoad&&fresh.length){banner.hidden=false;banner.textContent='New job! '+fresh[0].pickup_address+' → '+fresh[0].dropoff_address;chime();
+  if('Notification' in window&&Notification.permission==='granted')new Notification('GoRide SG — new job',{body:banner.textContent});}
+ list.forEach(x=>seenJobs.add(String(x.id)));firstLoad=false;
+ jobs.innerHTML=list.map(x=>`<div class="job"><b>${esc(x.status)}</b> · S$${(x.fare_cents/100).toFixed(2)} ${esc(x.payment_method)} (${esc(x.payment_status)})${x.erp_total_cents?` · ERP S$${(x.erp_total_cents/100).toFixed(2)}`:''}<br>${esc(x.pickup_address)} → ${esc(x.dropoff_address)}<br>${esc(x.rider_name||'')} ${esc(x.rider_phone||'')}
+ ${x.pickup_lat?`<br><a href="https://www.google.com/maps/dir/?api=1&destination=${x.pickup_lat},${x.pickup_lng}" target="_blank" rel="noreferrer">Navigate to pickup</a>`:''}
+ ${NEXT[x.status]?`<button onclick="act('${x.id}','${NEXT[x.status][0]}')">${NEXT[x.status][1]}</button>`:''}
+ ${x.driver_name&&!['completed','cancelled'].includes(x.status)?`<button onclick="openChat('${x.id}')">Chat passenger</button>`:''}</div>`).join('')||'No jobs yet';
+ if(chatRide)loadMsgs();}
+async function act(id,a){const r=await fetch(`/api/driver/rides/${id}/${a}`,{method:'POST',headers:H()});const d=await r.json();if(!r.ok)alert(d.error);banner.hidden=true;load();}
+function openChat(id){chatRide=id;chatBox.hidden=false;loadMsgs();}
+async function loadMsgs(){const r=await fetch('/api/rides/'+chatRide+'/messages',{headers:H()});const d=await r.json();
+ msgs.innerHTML=r.ok?(d.messages||[]).map(m=>`<div class="msg"><b>${m.sender_role==='driver'?'You':'Passenger'}:</b> ${esc(m.body)}</div>`).join('')||'No messages yet':esc(d.error);}
+async function sendMsg(){const r=await fetch('/api/rides/'+chatRide+'/messages',{method:'POST',headers:H(),body:JSON.stringify({body:msgText.value})});
+ if(r.ok){msgText.value='';loadMsgs();}}
+if(tok)show();
+</script></html>
