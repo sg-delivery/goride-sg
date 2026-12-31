@@ -19,10 +19,16 @@ Done in code + tests (`npm test`):
 - HitPay hosted checkout Card (`card`) + PayNow (`paynow_online`), env-only;
   disabled safe state when env missing (UI disables, server 503, Cash works).
   Paid only after server re-fetches payment request; unpaid Card/PayNow jobs
-  hidden from drivers and cannot be accepted. Fare only charged (fee policy TBC).
+  hidden from drivers and cannot be accepted. Charged total = fare +
+  customer platform fee (+ card fee on Card), see below.
 - ERP auto-detection on started trips (LTA data in `data/`, car 1.0x, dedupe
   per gantry, `goride_erp_charges`), shown to passenger/driver. Charging
   policy TBC (recommend passenger pays, 100% driver, as SG Delivery).
+- Customer platform fee (Jayson 2026-12-31, follow TADA): S$1.14 fare <= S$18,
+  S$1.36 fare > S$18, on top of fare, all payment methods. Card fee customer
+  pays, Card only: 1.96% + S$0.24 on fare + platform fee. Driver keeps 80% of
+  fare, company 20% commission + platform fee; fees never deducted from driver.
+  Stored as fare_cents/total_cents, breakdown derived in API, no new DB columns.
 - Driver approval gate enforced (PDVL/TDVL): unapproved drivers get 403 on
   jobs/accept. Set `REQUIRE_DRIVER_APPROVAL=0` only for demo/testing.
 - scrypt password hashing (legacy sha256 still verifies), 30-day session
@@ -35,8 +41,8 @@ payment/ERP return clear 503, booking + Cash keep working. No new columns are
 written to `ride_orders`.
 
 ## Still needs Jayson (in order)
-1. ERP/fee/driver-split answers (`FARE-CONFIRM.md`; fare numbers confirmed
-   2026-12-31, TADA-like Car).
+1. ERP policy answer (`FARE-CONFIRM.md`; fare, platform fee, card fee and
+   80/20 split confirmed 2026-12-31).
 2. Run updated `schema.sql` in Supabase SQL Editor himself (new goride_* tables,
    RLS on, no policies) — show him first, SQL gate.
 3. Render env pasted by Jayson himself on laptop (names only, never in chat):
@@ -62,5 +68,5 @@ written to `ride_orders`.
 
 ## Known gaps remaining
 - No closed-app push (needs wrapper/FCM), no Singpass yet, driver accounts
-  not merged with admin/Supabase Auth, no driver payout/split logic,
+  not merged with admin/Supabase Auth, split calculated but no payout transfer,
   ERP rates refresh due Jan 2027, passenger accounts from Rork app not migrated.

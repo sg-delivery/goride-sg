@@ -16,7 +16,7 @@ Road distance = straight-line distance × 1.3. Trip minutes are estimated at
 | Car Premium | S$6.50 | S$1.40 | S$0.47 | S$16.80 |
 | Car Large | S$5.00 | S$0.95 | S$0.32 | S$12.80 |
 
-## Example trips (straight-line distance → fare passenger sees)
+## Example trips (straight-line distance → fare, before platform/card fees)
 | Trip | Car | Car Premium | Car Large |
 |---|---|---|---|
 | Short, 3 km | S$7.05 | S$16.80 | S$12.80 |
@@ -24,10 +24,30 @@ Road distance = straight-line distance × 1.3. Trip minutes are estimated at
 | Long, 10 km | S$16.97 | S$36.92 | S$25.67 |
 | Cross-island, 20 km | S$31.14 | S$67.34 | S$46.34 |
 
+## Platform fee — customer pays, confirmed 31 Dec 2026
+Jayson: platform fee customer pay, not driver pay to company. Follow TADA:
+**S$1.14 when fare is S$18 or less, S$1.36 when fare is above S$18.**
+Added on top of fare for Cash, Card and PayNow. Company receives it.
+Example: S$10.00 fare + S$1.14 platform fee = customer pays S$11.14 (Cash).
+
+## Card fee — customer pays, confirmed 31 Dec 2026
+**Card only: 1.96% + S$0.24**, calculated on fare + platform fee.
+Cash and PayNow: no card fee.
+Example: S$10.00 fare + S$1.14 platform fee = S$11.14; card fee
+1.96% of S$11.14 (S$0.22) + S$0.24 = S$0.46; customer pays **S$11.60** by Card.
+Card fee is a payment-cost pass-through, not part of driver/company fare split.
+
+## Driver pay split — confirmed 31 Dec 2026
+Jayson confirmed: **company takes 20% commission, driver keeps 80% of the fare.**
+Platform fee and card fee are NOT deducted from driver.
+Example S$10.00 fare, Cash: customer pays S$11.14, driver earns S$8.00,
+company S$2.00 commission + S$1.14 platform fee = S$3.14.
+Server now stores fare_cents + total_cents (fare + fees) and derives
+platform_fee_cents / card_fee_cents / driver_earn_cents / company_cents in API
+responses; no new DB columns. Actual payout transfer to drivers still to build.
+
 ## Still to confirm
 1. Peak-hour or late-night extra? (None now.)
 2. Waiting time / cancellation fee? (None now.)
 3. ERP: passenger pays on top, 100% to driver, same as SG Delivery? (Recommended.)
-4. HitPay fee: company absorb, or add to passenger like SG Delivery card fee?
-   (Now: fare only charged, company absorbs.)
-5. Driver pay split % for GoRide trips? (Not in server yet — needed before real payouts.)
+4. PayNow fee: none charged to customer now (card fee is Card only).

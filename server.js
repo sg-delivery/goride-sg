@@ -6,7 +6,7 @@
 // if Jayson has not run that SQL yet, those features degrade with a clear
 // 503 and booking/Cash keep working — nothing here adds columns to ride_orders.
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
-const {TIERS,normalizeTier,haversineKm,quote}=require('./fare');
+const {TIERS,PLATFORM_FEE,DRIVER_SPLIT,CARD_FEE,normalizeTier,haversineKm,quote,splitFare,priceQuote}=require('./fare');
 const {searchAddress,driveRoute,validSg}=require('./search');
 const hitpay=require('./hitpay');
 const {detectErpCharges}=require('./erp');
@@ -67,7 +67,12 @@ async function enrich(rides){ if(!rides.length)return rides;
   return rides.map(r=>{const p=pay.rows.find(x=>String(x.ride_id)===String(r.id));
     const charges=erp.rows.filter(x=>String(x.ride_id)===String(r.id));
     const l=loc.rows.find(x=>x.phone===r.driver_phone);
-    return{...r,vehicle_tier:normalizeTier(r.vehicle_tier),
+    const fare=r.fare_cents||0,total=r.total_cents||fare,split=splitFare(fare,r.payment_method);
+    const fee=total>fare?Math.min(split.platform_fee_cents,total-fare):0;
+    const cfee=r.payment_method==='Card'?Math.max(0,total-fare-fee):0;
+    return{...r,vehicle_tier:normalizeTier(r.vehicle_tier),total_cents:total,platform_fee_cents:fee,card_fee_cents:cfee,
+      driver_earn_cents:split.driver_earn_cents,company_commission_cents:split.company_commission_cents,
+      company_cents:split.company_commission_cents+fee,
       payment_status:r.payment_method==='Cash'?'cash':(p?p.status:'unpaid'),
       erp_total_cents:charges.reduce((s,c)=>s+(c.amount_cents||0),0),erp_charges:charges,
       driver_location:l?{lat:l.lat,lng:l.lng,updated_at:l.updated_at}:null};});}
@@ -79,7 +84,7 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/health') return send(res,200,{ok:true,service:'goride-sg',mode:demo?'demo-memory':'supabase',payments:hitpay.configured()});
     if(p==='/'||p==='/passenger') return file(res,'passenger.html');
     if(p==='/driver') return file(res,'driver.html');
-    if(p==='/api/config') return send(res,200,{tiers:TIERS,payments_enabled:hitpay.configured(),
+    if(p==='/api/config') return send(res,200,{tiers:TIERS,platform_fee:PLATFORM_FEE,driver_split:DRIVER_SPLIT,card_fee:CARD_FEE,payments_enabled:hitpay.configured(),
       payment_methods:hitpay.configured()?['Cash','Card','PayNow']:['Cash'],support:'support@goridesg.com',singapore_only:true});
     if(p==='/api/tiers') return send(res,200,{tiers:TIERS});
     if(p==='/api/search'&&req.method==='GET'){const results=await searchAddress(url.searchParams.get('q'));
@@ -89,7 +94,7 @@ const server=http.createServer(async(req,res)=>{
       if(!route)return send(res,400,{error:'Singapore pickup and drop-off points required'});
       return send(res,200,{route});}
     if(req.method==='POST'&&p==='/api/quote'){const b=await body(req);const km=haversineKm(+b.pickup_lat,+b.pickup_lng,+b.dropoff_lat,+b.dropoff_lng);
-      return send(res,200,{tier:normalizeTier(b.tier),fare_cents:quote(b.tier,km),distance_km:km,estimated:km==null});}
+      return send(res,200,{...priceQuote(b.tier,km,null,b.payment_method),distance_km:km,estimated:km==null});}
     // auth: passenger / driver signup+login (phone+password)
     const m=p.match(/^\/api\/(passenger|driver)\/(signup|login)$/);
     if(req.method==='POST'&&m){const role=m[1],table=role+'s',b=await body(req);
@@ -105,10 +110,10 @@ const server=http.createServer(async(req,res)=>{
       const method=['Cash','Card','PayNow'].includes(b.payment_method)?b.payment_method:'Cash';
       if(method!=='Cash'&&!hitpay.configured())return send(res,503,{error:'Card/PayNow not set up yet — please choose Cash'});
       const km=haversineKm(+b.pickup_lat,+b.pickup_lng,+b.dropoff_lat,+b.dropoff_lng);
-      const tier=normalizeTier(b.tier),fare=quote(tier,km);
+      const tier=normalizeTier(b.tier),fare=quote(tier,km),price=splitFare(fare,method);
       const ride=await createRide({customer_id:typeof u.id==='number'?u.id:0,customer_name:u.name,customer_phone:u.phone,rider_name:b.rider_name||u.name,rider_phone:b.rider_phone||u.phone,
         pickup_address:b.pickup_address,pickup_lat:b.pickup_lat||null,pickup_lng:b.pickup_lng||null,dropoff_address:b.dropoff_address,dropoff_lat:b.dropoff_lat||null,dropoff_lng:b.dropoff_lng||null,
-        vehicle_tier:tier,fare_cents:fare,total_cents:fare,distance_km:km,estimated:km==null,payment_method:method,status:'searching'});
+        vehicle_tier:tier,fare_cents:fare,total_cents:price.total_cents,distance_km:km,estimated:km==null,payment_method:method,status:'searching'});
       return send(res,201,{ride:(await enrich([ride]))[0]});}
     if(p==='/api/passenger/rides'&&req.method==='GET'){const u=auth(req,'passenger');if(!u)return send(res,401,{error:'Log in first'});
       const rides=await listRides(Object.assign(r=>r.customer_phone===u.phone,{q:`&customer_phone=eq.${encodeURIComponent(u.phone)}`}));
@@ -125,9 +130,10 @@ const server=http.createServer(async(req,res)=>{
       const ride=await getRide(pay[1]); if(!ride||ride.customer_phone!==u.phone)return send(res,404,{error:'Ride not found'});
       if(!['Card','PayNow'].includes(ride.payment_method))return send(res,400,{error:'This ride is Cash'});
       const reference=`GR-${ride.id}-${Date.now().toString(36).toUpperCase()}`;
-      const pr=await hitpay.createPaymentRequest({amountCents:ride.fare_cents,reference,method:ride.payment_method,
+      const amountCents=ride.total_cents||ride.fare_cents;
+      const pr=await hitpay.createPaymentRequest({amountCents,reference,method:ride.payment_method,
         redirectUrl:`${PUBLIC_URL}/?paid=${encodeURIComponent(ride.id)}`,name:u.name});
-      const ins=await tableInsert('payments',{ride_id:String(ride.id),reference,hitpay_id:String(pr.id||''),method:ride.payment_method,amount_cents:ride.fare_cents,status:'pending'});
+      const ins=await tableInsert('payments',{ride_id:String(ride.id),reference,hitpay_id:String(pr.id||''),method:ride.payment_method,amount_cents:amountCents,status:'pending'});
       if(ins.missing)return send(res,503,{error:'Payment storage not set up yet — tell admin to run schema.sql'});
       return send(res,200,{checkout_url:pr.url,payment_request_id:pr.id,reference});}
     const verifyPay=p.match(/^\/api\/passenger\/rides\/([^/]+)\/pay\/verify$/);
