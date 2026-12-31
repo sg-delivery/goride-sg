@@ -180,7 +180,7 @@ h2.sec{font-size:15px;color:var(--navy);margin:20px 0 10px}
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let tok=localStorage.grp||'',pickPt=null,dropPt=null,map=null,markers=[],routeLine=null,chatRide=null,prices={},paymentsEnabled=false;
+let tok=localStorage.grp||'',pickPt=null,dropPt=null,map=null,markers=[],routeLine=null,chatRide=null,prices={},breakdowns={},paymentsEnabled=false;
 const $=id=>document.getElementById(id);
 const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+tok});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -212,13 +212,16 @@ function selectTier(v){$('tier').value=v;
   document.querySelectorAll('.tier').forEach(b=>{const on=b.dataset.tier===v;
     b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on);
     $('sel-'+b.dataset.tier).textContent=on?'Selected':'';});
-  updateBookBtn();}
+  updateBookBtn();updateFareLine();}
 function selectPay(v){if(v!=='Cash'&&!paymentsEnabled)return;$('pay').value=v;
   document.querySelectorAll('.paybtn').forEach(b=>{const on=b.dataset.pay===v;
-    b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on);});}
+    b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on);});
+  if(pickPt&&dropPt)quote();}
 function updateBookBtn(){const c=prices[$('tier').value];
   $('bookBtn').textContent='Book '+TIER_LABEL[$('tier').value]+(c!=null?'  •  '+money(c):'');}
-function clearPrices(){prices={};Object.keys(TIER_LABEL).forEach(t=>$('price-'+t).textContent='—');
+function updateFareLine(){const d=breakdowns[$('tier').value];if(!d)return;
+  $('fare').textContent=TIER_LABEL[$('tier').value]+' fare '+money(d.fare_cents)+' + platform fee '+money(d.platform_fee_cents)+(d.card_fee_cents?' + card fee '+money(d.card_fee_cents):'')+' = '+money(d.total_cents)+' — ERP extra if charged';}
+function clearPrices(){prices={};breakdowns={};Object.keys(TIER_LABEL).forEach(t=>$('price-'+t).textContent='—');
   $('etaPill').hidden=true;updateBookBtn();
   $('fare').textContent='Pick pickup and drop-off from the list to see fares';}
 
@@ -271,13 +274,14 @@ async function quote(){if(!pickPt||!dropPt){clearPrices();return;}
   try{const tiers=Object.keys(TIER_LABEL);
     const out=await Promise.all(tiers.map(async t=>{
       const r=await fetch('/api/quote',{method:'POST',headers:H(),body:JSON.stringify({tier:t,
-        pickup_lat:pickPt.lat,pickup_lng:pickPt.lng,dropoff_lat:dropPt.lat,dropoff_lng:dropPt.lng})});
+        pickup_lat:pickPt.lat,pickup_lng:pickPt.lng,dropoff_lat:dropPt.lat,dropoff_lng:dropPt.lng,
+        payment_method:$('pay').value})});
       return[t,await r.json()];}));
-    prices={};let dist=null;
-    out.forEach(([t,d])=>{prices[t]=d.fare_cents;$('price-'+t).textContent=money(d.fare_cents);
+    prices={};breakdowns={};let dist=null;
+    out.forEach(([t,d])=>{prices[t]=d.total_cents;breakdowns[t]=d;$('price-'+t).textContent=money(d.total_cents);
       if(d.distance_km!=null)dist=d.distance_km;});
     if(dist!=null){$('etaPill').textContent=dist.toFixed(1)+' km';$('etaPill').hidden=false;}
-    $('fare').textContent=TIER_LABEL[$('tier').value]+' fare '+money(prices[$('tier').value])+' — ERP extra if charged';
+    updateFareLine();
     updateBookBtn();
   }catch{$('fare').textContent='Could not get fare — check connection and try again';}}
 async function book(){const btn=$('bookBtn');btn.disabled=true;const label=btn.textContent;btn.textContent='Booking…';
@@ -298,7 +302,7 @@ async function load(){if(!tok)return;const r=await fetch('/api/passenger/rides',
   const list=d.rides||[];const active=list.find(x=>['assigned','arrived','started'].includes(x.status));
   if(active?.driver_location)drawMap(active.driver_location);
   $('rides').innerHTML=list.map(x=>`<div class="ride"><span class="pill">${esc(x.status)}</span>
-    <b>${money(x.fare_cents)}</b> · ${esc(x.payment_method)} (${esc(x.payment_status)})${x.erp_total_cents?` · ERP ${money(x.erp_total_cents)}`:''}
+    <b>${money(x.total_cents||x.fare_cents)}</b> · fare ${money(x.fare_cents)} + platform fee ${money(x.platform_fee_cents||0)}${x.card_fee_cents?` + card fee ${money(x.card_fee_cents)}`:''} · ${esc(x.payment_method)} (${esc(x.payment_status)})${x.erp_total_cents?` · ERP ${money(x.erp_total_cents)}`:''}
     <br>${esc(x.pickup_address)} → ${esc(x.dropoff_address)}${x.driver_name?`<br>Driver: ${esc(x.driver_name)}`:''}
     ${x.status==='searching'?`<br><button class="btn small ghost" onclick="cancel('${x.id}')">Cancel</button>`:''}
     ${x.payment_method!=='Cash'&&x.payment_status!=='paid'&&x.status!=='cancelled'?`<button class="btn small" onclick="payRide('${x.id}')">Pay ${esc(x.payment_method)} now</button>`:''}

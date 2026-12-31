@@ -32,7 +32,8 @@ async function load(){if(!tok)return;const r=await fetch('/api/driver/jobs',{hea
  if(!firstLoad&&fresh.length){banner.hidden=false;banner.textContent='New job! '+fresh[0].pickup_address+' → '+fresh[0].dropoff_address;chime();
   if('Notification' in window&&Notification.permission==='granted')new Notification('GoRide SG — new job',{body:banner.textContent});}
  list.forEach(x=>seenJobs.add(String(x.id)));firstLoad=false;
- jobs.innerHTML=list.map(x=>`<div class="job"><b>${esc(x.status)}</b> · S$${(x.fare_cents/100).toFixed(2)} ${esc(x.payment_method)} (${esc(x.payment_status)})${x.erp_total_cents?` · ERP S$${(x.erp_total_cents/100).toFixed(2)}`:''}<br>${esc(x.pickup_address)} → ${esc(x.dropoff_address)}<br>${esc(x.rider_name||'')} ${esc(x.rider_phone||'')}
+ const m=c=>'S$'+((c||0)/100).toFixed(2);
+ jobs.innerHTML=list.map(x=>`<div class="job"><b>${esc(x.status)}</b> · You earn ${m(x.driver_earn_cents)} (80% of fare ${m(x.fare_cents)})<br>Customer pays ${m(x.total_cents||x.fare_cents)} incl. platform fee ${m(x.platform_fee_cents)}${x.card_fee_cents?` + card fee ${m(x.card_fee_cents)}`:''} · ${esc(x.payment_method)} (${esc(x.payment_status)})${x.erp_total_cents?` · ERP ${m(x.erp_total_cents)}`:''}<br>${esc(x.pickup_address)} → ${esc(x.dropoff_address)}<br>${esc(x.rider_name||'')} ${esc(x.rider_phone||'')}
  ${x.pickup_lat?`<br><a href="https://www.google.com/maps/dir/?api=1&destination=${x.pickup_lat},${x.pickup_lng}" target="_blank" rel="noreferrer">Navigate to pickup</a>`:''}
  ${NEXT[x.status]?`<button onclick="act('${x.id}','${NEXT[x.status][0]}')">${NEXT[x.status][1]}</button>`:''}
  ${x.driver_name&&!['completed','cancelled'].includes(x.status)?`<button onclick="openChat('${x.id}')">Chat passenger</button>`:''}</div>`).join('')||'No jobs yet';
