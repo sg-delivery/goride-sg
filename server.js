@@ -5,6 +5,10 @@
 // New tables (goride_messages/locations/payments/erp_charges, see schema.sql):
 // if Jayson has not run that SQL yet, those features degrade with a clear
 // 503 and booking/Cash keep working — nothing here adds columns to ride_orders.
+// PDVL/TDVL check (2026-12-31): driver self-checks OneMotoring (own NRIC/FIN
+// + date of birth + captcha there, never in GoRide — no NRIC/DOB/photo is
+// collected or stored here), declares Active + expiry, admin approves. If the
+// licence_* columns are not in the DB yet, type+expiry ride in `licence` text.
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {TIERS,PLATFORM_FEE,DRIVER_SPLIT,CARD_FEE,normalizeTier,haversineKm,quote,splitFare,priceQuote}=require('./fare');
 const {searchAddress,driveRoute,validSg}=require('./search');
@@ -42,7 +46,50 @@ const anyAuth=req=>verify((req.headers.authorization||'').replace('Bearer ',''))
 async function findUser(table,phone){ if(demo) return mem[table].find(u=>u.phone===phone);
   const rows=await sb(table==='passengers'?'goride_passengers':'goride_drivers','GET',null,`?phone=eq.${encodeURIComponent(phone)}&limit=1`); return rows[0]; }
 async function createUser(table,u){ if(demo){u.id=seq++;mem[table].push(u);return u;}
-  const rows=await sb(table==='passengers'?'goride_passengers':'goride_drivers','POST',u); return rows[0]; }
+  const t=table==='passengers'?'goride_passengers':'goride_drivers';
+  try{const rows=await sb(t,'POST',u); return rows[0];}
+  catch(e){ if(table!=='drivers'||!/licence_(type|expiry|status|checked_at|reject_reason)/.test(e.message))throw e;
+    const{licence_type,licence_expiry,licence_status,licence_checked_at,licence_reject_reason,...old}=u; // schema.sql not run yet
+    const rows=await sb(t,'POST',old); return rows[0]; } }
+async function updateDriver(phone,patch){ if(demo){const d=mem.drivers.find(x=>x.phone===phone);if(!d)return null;Object.assign(d,patch);return d;}
+  const q=`?phone=eq.${encodeURIComponent(phone)}`;
+  try{const rows=await sb('goride_drivers','PATCH',patch,q);return rows[0]||null;}
+  catch(e){ if(!/licence_(type|expiry|status|checked_at|reject_reason)/.test(e.message))throw e;
+    const{licence_type,licence_expiry,licence_status,licence_checked_at,licence_reject_reason,...old}=patch;
+    const rows=await sb('goride_drivers','PATCH',old,q);return rows[0]||null; } }
+// --- PDVL/TDVL licence check helpers
+const ONEMOTORING_URL='https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/vocational_licence/vocational_licence_renewal.html';
+const sgToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Singapore',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const encodeLicence=(type,expiry)=>`${type} exp ${expiry}`;
+function parseLicence(d){ if(!d)return{type:null,expiry:null,status:'pending',checked_at:null,reject_reason:null,expired:false};
+  const text=String(d.licence||'');
+  const type=(['PDVL','TDVL'].includes(d.licence_type)?d.licence_type:(text.match(/\b(PDVL|TDVL)\b/i)||[])[1]||'').toUpperCase()||null;
+  let expiry=d.licence_expiry?String(d.licence_expiry).slice(0,10):(text.match(/\b(\d{4}-\d{2}-\d{2})\b/)||[])[1]||null;
+  if(expiry&&!/^\d{4}-\d{2}-\d{2}$/.test(expiry))expiry=null;
+  return{type,expiry,status:d.licence_status||(d.approved?'active':'pending'),
+    checked_at:d.licence_checked_at||null,reject_reason:d.licence_reject_reason||null,
+    expired:Boolean(expiry&&expiry<sgToday())}; }
+function validateLicenceInput(b){ const type=String(b.licence_type||'').toUpperCase(),expiry=String(b.licence_expiry||'');
+  if(!['PDVL','TDVL'].includes(type))return{error:'Choose PDVL or TDVL'};
+  const m=expiry.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const validDate=m&&new Date(Date.UTC(+m[1],+m[2]-1,+m[3])).toISOString().slice(0,10)===expiry;
+  if(!validDate)return{error:'Enter your PDVL/TDVL expiry date'};
+  if(expiry<sgToday())return{error:'PDVL/TDVL expiry date is already past — renew first, check OneMotoring shows Active, then sign up'};
+  const declared=b.licence_active_declared===true||b.onemotoring_active===true||b.licence_declared_active===true;
+  if(!declared)return{error:'Check OneMotoring first, then tick: I checked OneMotoring today and my PDVL/TDVL status is Active'};
+  return{type,expiry}; }
+function licenceGateFor(d){ const licence=parseLicence(d);
+  if(!REQUIRE_APPROVAL)return{ok:true,reason:null,licence};
+  if(licence.status==='rejected')return{ok:false,licence,
+    reason:`PDVL/TDVL check not approved${licence.reject_reason?': '+licence.reject_reason:''} — check OneMotoring shows Active, then update your licence below for admin to re-check`};
+  if(licence.expired)return{ok:false,licence,
+    reason:'PDVL/TDVL expired — renew, check OneMotoring Active, then update expiry'};
+  if(!d||!d.approved)return{ok:false,licence,reason:'Waiting admin PDVL/TDVL check — admin must approve before you can take jobs'};
+  if(!licence.expiry)return{ok:false,licence,reason:'PDVL/TDVL expiry not recorded — admin must record your licence expiry before you can take jobs'};
+  return{ok:true,reason:null,licence}; }
+const driverMePayload=d=>{const gate=licenceGateFor(d);return{
+  user:{id:d.id,name:d.name,phone:d.phone,plate:d.plate||'',vehicle:d.vehicle||'',approved:Boolean(d.approved)},
+  licence:gate.licence,can_take_jobs:gate.ok,gate_reason:gate.reason,onemotoring_url:ONEMOTORING_URL};};
 async function listRides(filter){ if(demo) return mem.rides.filter(filter);
   return sb('ride_orders','GET',null,`?order=created_at.desc&limit=100${filter.q||''}`); }
 async function getRide(id){ if(demo) return mem.rides.find(r=>String(r.id)===String(id))||null;
@@ -101,9 +148,17 @@ const server=http.createServer(async(req,res)=>{
       const phone=String(b.phone||'').replace(/\D/g,''); if(phone.length<8||!b.password) return send(res,400,{error:'Phone and password required'});
       let u=await findUser(table,phone);
       if(m[2]==='signup'){ if(u) return send(res,409,{error:'Already registered, log in'});
-        u=await createUser(table,{name:b.name||'',phone,password_hash:hash(b.password),...(role==='driver'?{plate:b.plate||'',vehicle:b.vehicle||'',licence:b.licence||'',approved:false,online:false}:{})});
+        let driverFields={};
+        if(role==='driver'){const lic=validateLicenceInput(b); // NRIC/DOB/photo never read or stored
+          if(lic.error)return send(res,400,{error:lic.error,onemotoring_url:ONEMOTORING_URL});
+          driverFields={plate:b.plate||'',vehicle:b.vehicle||'',licence:encodeLicence(lic.type,lic.expiry),
+            licence_type:lic.type,licence_expiry:lic.expiry,licence_status:'pending',
+            licence_checked_at:null,licence_reject_reason:null,approved:false,online:false};}
+        u=await createUser(table,{name:b.name||'',phone,password_hash:hash(b.password),...driverFields});
       } else if(!u||!verifyHash(b.password,u.password_hash)) return send(res,401,{error:'Wrong phone or password'});
-      return send(res,200,{token:sign({role,id:u.id,phone,name:u.name}),user:{id:u.id,name:u.name,phone,approved:u.approved}});}
+      const out={token:sign({role,id:u.id,phone,name:u.name}),user:{id:u.id,name:u.name,phone,approved:u.approved}};
+      if(role==='driver')Object.assign(out,driverMePayload(u));
+      return send(res,200,out);}
     // passenger rides
     if(p==='/api/passenger/rides'&&req.method==='POST'){const u=auth(req,'passenger');if(!u)return send(res,401,{error:'Log in first'});
       const b=await body(req); if(!b.pickup_address||!b.dropoff_address) return send(res,400,{error:'Pickup and drop-off required'});
@@ -160,9 +215,23 @@ const server=http.createServer(async(req,res)=>{
       if(ins.missing)return send(res,503,{error:'Chat not set up yet — tell admin to run schema.sql'});
       return send(res,201,{message:ins.row});}
     // driver
-    const driverGate=async u=>{if(!REQUIRE_APPROVAL)return true;const d=await findUser('drivers',u.phone);return Boolean(d&&d.approved);};
+    const driverGate=async u=>licenceGateFor(await findUser('drivers',u.phone));
+    if(p==='/api/driver/me'&&req.method==='GET'){const u=auth(req,'driver');if(!u)return send(res,401,{error:'Log in first'});
+      const d=await findUser('drivers',u.phone);if(!d)return send(res,404,{error:'Driver account not found'});
+      return send(res,200,driverMePayload(d));}
+    if((p==='/api/driver/licence'||p==='/api/driver/licence/update')&&req.method==='POST'){
+      const u=auth(req,'driver');if(!u)return send(res,401,{error:'Log in first'});
+      const lic=validateLicenceInput(await body(req));
+      if(lic.error)return send(res,400,{error:lic.error,onemotoring_url:ONEMOTORING_URL});
+      const d=await updateDriver(u.phone,{licence:encodeLicence(lic.type,lic.expiry),licence_type:lic.type,
+        licence_expiry:lic.expiry,licence_status:'pending',licence_checked_at:null,licence_reject_reason:null,approved:false});
+      if(!d)return send(res,404,{error:'Driver account not found'});
+      // Fallback DB (no licence_* columns): pending is derived from approved=false.
+      return send(res,200,{...driverMePayload({...d,licence_type:lic.type,licence_expiry:lic.expiry,licence_status:'pending',approved:false}),
+        message:'Licence updated — waiting admin PDVL/TDVL re-check before jobs'});}
     if(p==='/api/driver/jobs'&&req.method==='GET'){const u=auth(req,'driver');if(!u)return send(res,401,{error:'Log in first'});
-      if(!await driverGate(u))return send(res,403,{error:'Driver account waiting admin approval (PDVL/TDVL check)'});
+      const gate=await driverGate(u);
+      if(!gate.ok)return send(res,403,{error:gate.reason,licence:gate.licence,can_take_jobs:false,gate_reason:gate.reason});
       let rides=await listRides(Object.assign(r=>r.status==='searching'||r.driver_phone===u.phone,{q:`&or=(status.eq.searching,driver_phone.eq.${encodeURIComponent(u.phone)})`}));
       const paid=await paidRideIds();
       rides=rides.filter(r=>r.driver_phone===u.phone||r.payment_method==='Cash'||paid.ids.has(String(r.id)));
@@ -185,7 +254,8 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,{ok:true,erp_new:erp});}
     const act=p.match(/^\/api\/driver\/rides\/([^/]+)\/(accept|arrived|start|complete)$/);
     if(req.method==='POST'&&act){const u=auth(req,'driver');if(!u)return send(res,401,{error:'Log in first'});
-      if(!await driverGate(u))return send(res,403,{error:'Driver account waiting admin approval (PDVL/TDVL check)'});
+      const gate=await driverGate(u);
+      if(!gate.ok)return send(res,403,{error:gate.reason,licence:gate.licence,can_take_jobs:false,gate_reason:gate.reason});
       const ride=await getRide(act[1]);if(!ride)return send(res,404,{error:'Job not found'});
       if(act[2]!=='accept'&&ride.driver_phone!==u.phone)return send(res,403,{error:'Not your job'});
       if(act[2]==='accept'&&ride.payment_method!=='Cash'){const paid=await paidRideIds();
@@ -212,4 +282,5 @@ async function verifyPayment(ride,paymentRequestId){
 }
 function file(res,name){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(fs.readFileSync(path.join(__dirname,'public',name)))}
 if(require.main===module) server.listen(PORT,()=>console.log(`goride-sg on ${PORT} mode=${demo?'demo':'supabase'}`));
+server._test={licenceGateFor,parseLicence,validateLicenceInput,encodeLicence,sgToday,ONEMOTORING_URL};
 module.exports=server;

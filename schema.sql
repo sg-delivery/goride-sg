@@ -36,6 +36,14 @@ create table if not exists public.goride_erp_charges(
  crossed_at timestamptz, amount_cents integer not null, source text not null default 'auto',
  created_at timestamptz not null default now(),
  unique (ride_id, gantry_id));
+-- PDVL/TDVL check (2026-12-31): type + expiry + admin check status only.
+-- No NRIC, date of birth or licence photo columns — driver self-checks
+-- OneMotoring; admin records the result here. Safe to re-run.
+alter table public.goride_drivers add column if not exists licence_type text check (licence_type in ('PDVL','TDVL'));
+alter table public.goride_drivers add column if not exists licence_expiry date;
+alter table public.goride_drivers add column if not exists licence_status text not null default 'pending' check (licence_status in ('pending','active','rejected'));
+alter table public.goride_drivers add column if not exists licence_checked_at timestamptz;
+alter table public.goride_drivers add column if not exists licence_reject_reason text;
 alter table public.goride_passengers enable row level security;
 alter table public.goride_drivers enable row level security;
 alter table public.goride_messages enable row level security;

@@ -29,8 +29,27 @@ Done in code + tests (`npm test`):
   pays, Card only: 1.96% + S$0.24 on fare + platform fee. Driver keeps 80% of
   fare, company 20% commission + platform fee; fees never deducted from driver.
   Stored as fare_cents/total_cents, breakdown derived in API, no new DB columns.
-- Driver approval gate enforced (PDVL/TDVL): unapproved drivers get 403 on
-  jobs/accept. Set `REQUIRE_DRIVER_APPROVAL=0` only for demo/testing.
+- Driver approval gate enforced (PDVL/TDVL, TADA/Panda-style check added
+  2026-12-31): sign-up needs licence type (PDVL/TDVL) + future expiry date +
+  declaration "I checked OneMotoring today and my PDVL/TDVL status is Active"
+  (driver keys own NRIC/FIN + date of birth + captcha on OneMotoring; GoRide
+  never collects/stores NRIC, date of birth or licence photo). Jobs and
+  accept/arrived/start/complete are blocked (403 with reason) when waiting
+  admin check, rejected (reason shown), approved with no expiry recorded, or
+  expiry before today (Asia/Singapore). `/api/driver/me` returns licence
+  type/expiry/status + gate reason; `POST /api/driver/licence` (renewal)
+  resets `licence_status='pending'` + `approved=false` for admin re-check.
+  Set `REQUIRE_DRIVER_APPROVAL=0` only for demo/testing.
+- Admin PDVL/TDVL check procedure: driver self-checks OneMotoring first
+  (Active + expiry; NRIC-covered screenshot only if needed, outside the app —
+  never ask for NRIC/date of birth in chat). To approve, set in Supabase
+  `approved=true`, `licence_status='active'`, `licence_type`,
+  `licence_expiry`, `licence_checked_at=now()`. To reject, set
+  `licence_status='rejected'`, `licence_reject_reason='<reason>'`,
+  `approved=false`. Existing approved drivers with no expiry recorded are
+  blocked until admin records their expiry. If Jayson has not run the updated
+  `schema.sql` yet, sign-up/renewal still work: type+expiry are encoded in the
+  existing `licence` text (`PDVL exp YYYY-MM-DD`) and parsed back.
 - scrypt password hashing (legacy sha256 still verifies), 30-day session
   tokens, ride ownership checks on cancel/chat/driver actions, HTML escaping.
 - New-job banner + chime + browser notification while driver page open.
@@ -43,8 +62,10 @@ written to `ride_orders`.
 ## Still needs Jayson (in order)
 1. ERP policy answer (`FARE-CONFIRM.md`; fare, platform fee, card fee and
    80/20 split confirmed 2026-12-31).
-2. Run updated `schema.sql` in Supabase SQL Editor himself (new goride_* tables,
-   RLS on, no policies) — show him first, SQL gate.
+2. Run updated `schema.sql` in Supabase SQL Editor himself (new goride_* tables
+   + `licence_type/licence_expiry/licence_status/licence_checked_at/
+   licence_reject_reason` columns on `goride_drivers`, RLS on, no policies) —
+   show him first, SQL gate. Until then the licence text fallback above works.
 3. Render env pasted by Jayson himself on laptop (names only, never in chat):
    `HITPAY_API_KEY`, `HITPAY_SALT`, `ONEMAP_EMAIL`, `ONEMAP_EMAIL_PASSWORD`
    (or `ONEMAP_TOKEN`), check `APP_PUBLIC_URL=https://goride-sg.onrender.com`.
