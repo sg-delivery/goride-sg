@@ -1,1 +1,12 @@
-{"engines":{"node":">=20"},"name":"goride-sg","private":true,"scripts":{"start":"node server.js","test":"node test/flow.test.js"},"version":"1.0.0"}
+{
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "goride-sg",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/flow.test.js && node test/units.test.js"
+  },
+  "version": "1.0.0"
+}
